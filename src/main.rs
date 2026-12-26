@@ -5,10 +5,12 @@ mod audio;
 mod cable;
 mod config;
 mod controller;
+mod download;
 mod hotkeys;
 mod library;
 mod theme;
 mod ui;
+mod update;
 
 use std::fs::{self, File};
 

@@ -49,6 +49,7 @@ pub struct Config {
     pub monitor_volume: f32,
     pub mic_volume: f32,
     pub mic_muted: bool,
+    pub check_for_updates: bool,
 }
 
 fn one() -> f32 {
@@ -67,6 +68,7 @@ impl Default for Config {
             monitor_volume: 0.5,
             mic_volume: 1.0,
             mic_muted: false,
+            check_for_updates: true,
         }
     }
 }

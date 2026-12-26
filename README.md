@@ -60,6 +60,9 @@ shown in orange, and keys that another app already uses in red.
 - **Anti-cheat:** Whisperer uses only the normal Windows hotkey and audio
   features and never touches the game. No one but the game's maker can promise
   how their anti-cheat behaves, though.
+- **Updates:** once a day, Whisperer asks GitHub whether there is a new version and
+  shows a banner if so. It only updates when you click **Update now**, never in the
+  middle of a game. You can turn the check off in the settings.
 - **Memory:** sounds are kept ready to play, at about 11 MB per minute of audio.
 - Settings and sounds are stored in `%APPDATA%\whisperer`.
 

@@ -28,12 +28,14 @@ use crate::{
         self, ACCENT, BACKGROUND, BORDER, CARD, DANGER, MUTED, ON_ACCENT, PANEL, RAISED, TEXT,
         WARNING, icon, icon_text, volume_slider,
     },
+    update::{self, Update},
 };
 
 /// Pads grow from this width to fill the row.
 const PAD_WIDTH: f32 = 184.0;
 const PAD_HEIGHT: f32 = 104.0;
 const GAP: f32 = 12.0;
+const UPDATE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 const SAVE_DELAY: Duration = Duration::from_millis(500);
 
 pub struct App {
@@ -54,6 +56,8 @@ pub struct App {
     /// Whether the driver was there at startup or after installing it.
     cable_installed: bool,
     cable_progress: Arc<Mutex<Option<Progress>>>,
+    update: Arc<Mutex<update::State>>,
+    update_checked: Option<Instant>,
     capture: Option<CaptureDialog>,
     /// When the last capture ended, so its last key press is ignored too.
     captured_at: Option<Instant>,
@@ -120,12 +124,15 @@ impl App {
             cable_dialog: false,
             cable_installed: cable::is_driver_installed(),
             cable_progress: Arc::default(),
+            update: Arc::default(),
+            update_checked: None,
             capture: None,
             captured_at: None,
             load_errors: HashMap::new(),
             confirm_remove: None,
             messages: warning.into_iter().collect(),
         };
+        update::clean_up(&app.data_dir);
         app.apply_volumes();
         app.apply_hotkeys();
         Ok(app)
@@ -330,6 +337,7 @@ impl App {
                 });
             }
         }
+        self.update_notice(ui);
         let mut dismissed = None;
         for (index, message) in self.messages.iter().enumerate() {
             notice(ui, |ui| {
@@ -346,6 +354,111 @@ impl App {
         }
         if let Some(index) = dismissed {
             self.messages.remove(index);
+        }
+    }
+
+    fn check_for_updates(&mut self, ctx: &egui::Context) {
+        self.update_checked = Some(Instant::now());
+        let (state, ctx) = (self.update.clone(), ctx.clone());
+        *state.lock().unwrap() = update::State::Checking;
+        thread::spawn(move || {
+            let found = update::check();
+            *state.lock().unwrap() = found;
+            ctx.request_repaint();
+        });
+    }
+
+    fn install_update(&self, ctx: &egui::Context, new: Update) {
+        let (state, ctx, data_dir) = (self.update.clone(), ctx.clone(), self.data_dir.clone());
+        *state.lock().unwrap() = update::State::Downloading(new.clone());
+        thread::spawn(move || {
+            let result = update::start(&new, &data_dir);
+            *state.lock().unwrap() = match result {
+                Ok(()) => update::State::Closing,
+                Err(e) => update::State::Failed(new, format!("{e:#}")),
+            };
+            ctx.request_repaint();
+        });
+    }
+
+    fn update_notice(&mut self, ui: &mut Ui) {
+        let state = self.update.lock().unwrap().clone();
+        let (new, text, button) = match state {
+            update::State::Available(new) if update::is_installed() => {
+                let text = format!(
+                    "Version {} is ready. Updating restarts Whisperer, so friends won't hear you \
+                     for a few seconds.",
+                    new.version
+                );
+                (Some(new), text, Some("Update now"))
+            }
+            update::State::Available(new) => {
+                (None, format!("Version {} is available.", new.version), Some("Download"))
+            }
+            update::State::Downloading(new) => {
+                (None, format!("Downloading version {}…", new.version), None)
+            }
+            update::State::Failed(new, error) => {
+                (Some(new), format!("The update didn't work: {error}."), Some("Try again"))
+            }
+            _ => return,
+        };
+        notice_with(ui, icon::UPDATE, ACCENT, |ui| {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                match button {
+                    None => {
+                        ui.spinner();
+                    }
+                    Some(button) => {
+                        if ui.button(button).clicked() {
+                            match new {
+                                Some(new) => self.install_update(ui.ctx(), new),
+                                None => {
+                                    ui.ctx().open_url(egui::OpenUrl::new_tab(update::RELEASES));
+                                }
+                            }
+                        }
+                    }
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    ui.add(egui::Label::new(text).wrap());
+                });
+            });
+        });
+    }
+
+    fn update_settings(&mut self, ui: &mut Ui) {
+        let state = self.update.lock().unwrap().clone();
+        let status = match &state {
+            update::State::Unknown | update::State::Closing => String::new(),
+            update::State::Checking => "checking…".into(),
+            update::State::UpToDate => "up to date".into(),
+            update::State::CheckFailed(_) => "couldn't check for updates".into(),
+            update::State::Available(new)
+            | update::State::Downloading(new)
+            | update::State::Failed(new, _) => format!("version {} is available", new.version),
+        };
+        let separator = if status.is_empty() { "" } else { ", " };
+        let status = format!("Version {}{separator}{status}", update::CURRENT);
+        let busy = matches!(
+            state,
+            update::State::Checking | update::State::Downloading(_) | update::State::Closing
+        );
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Updates").font(theme::bold(14.0)));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                let check = Button::new("Check now").min_size(vec2(140.0, 0.0));
+                if ui.add_enabled(!busy, check).clicked() {
+                    self.check_for_updates(ui.ctx());
+                }
+            });
+        });
+        if ui.checkbox(&mut self.config.check_for_updates, "Check automatically").changed() {
+            self.changed();
+        }
+        let status = ui.label(RichText::new(status).small().color(MUTED));
+        if let update::State::CheckFailed(error) = &state {
+            status.on_hover_text(error);
         }
     }
 
@@ -400,6 +513,9 @@ impl App {
         let before = choices(&self.config);
         let response = Modal::new(Id::unique("settings")).frame(dialog_frame()).show(ctx, |ui| {
             ui.set_width(420.0);
+            // Scrolls when the window is too small for all of it.
+            let height = ui.ctx().content_rect().height() - 140.0;
+            ScrollArea::vertical().max_height(height).show(ui, |ui| {
             ui.heading("Settings");
             ui.add_space(4.0);
             let config = &mut self.config;
@@ -451,6 +567,9 @@ impl App {
                 });
             });
             self.hotkey_note(ui, self.config.stop_all);
+            ui.add_space(8.0);
+            self.update_settings(ui);
+            });
             ui.add_space(12.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.button("Done").clicked())
                 .inner
@@ -864,6 +983,21 @@ impl App {
 }
 
 impl eframe::App for App {
+    // Unlike `ui`, this also runs while the window is minimized.
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        let due = self.update_checked.is_none_or(|at| at.elapsed() > UPDATE_INTERVAL);
+        let state = self.update.lock().unwrap().clone();
+        match state {
+            update::State::Closing => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            update::State::Unknown | update::State::UpToDate | update::State::CheckFailed(_)
+                if due && self.config.check_for_updates =>
+            {
+                self.check_for_updates(ctx);
+            }
+            _ => {}
+        }
+    }
+
     fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
         // While capturing, keys must not also press buttons or close things.
         let just_ended =
@@ -1006,14 +1140,18 @@ fn meter(ui: &mut Ui, peak: f32) {
 }
 
 fn notice(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
+    notice_with(ui, icon::WARNING, WARNING, contents);
+}
+
+fn notice_with(ui: &mut Ui, icon: &str, color: Color32, contents: impl FnOnce(&mut Ui)) {
     ui.add_space(4.0);
     Frame::new()
-        .fill(BACKGROUND.lerp_to_gamma(WARNING, 0.12))
+        .fill(BACKGROUND.lerp_to_gamma(color, 0.12))
         .corner_radius(10)
         .inner_margin(Margin::symmetric(14, 10))
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label(icon_text(icon::WARNING, 16.0).color(WARNING));
+                ui.label(icon_text(icon, 16.0).color(color));
                 contents(ui);
             });
         });

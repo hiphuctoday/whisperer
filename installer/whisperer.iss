@@ -41,5 +41,13 @@ Name: "{autodesktop}\Whisperer"; Filename: "{app}\whisperer.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\whisperer.exe"; Description: "{cm:LaunchProgram,Whisperer}"; Flags: nowait postinstall skipifsilent
+; The app updates itself with /SILENT /RELAUNCH=1 and expects to be reopened.
+Filename: "{app}\whisperer.exe"; Flags: nowait; Check: IsUpdate
+
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
 
 ; Uninstalling keeps the sounds and settings in %APPDATA%\whisperer.
