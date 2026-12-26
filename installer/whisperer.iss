@@ -30,6 +30,7 @@ OutputBaseFilename=Whisperer-Setup-{#AppVersion}
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
+; Uninstalling keeps the sounds and settings in %APPDATA%\whisperer.
 [Files]
 Source: "..\target\release\whisperer.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
@@ -50,4 +51,3 @@ begin
   Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
 end;
 
-; Uninstalling keeps the sounds and settings in %APPDATA%\whisperer.
