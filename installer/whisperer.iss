@@ -30,6 +30,7 @@ OutputBaseFilename=Whisperer-Setup-{#AppVersion}
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
+; Uninstalling keeps the sounds and settings in %APPDATA%\whisperer.
 [Files]
 Source: "..\target\release\whisperer.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
@@ -41,5 +42,12 @@ Name: "{autodesktop}\Whisperer"; Filename: "{app}\whisperer.exe"; Tasks: desktop
 
 [Run]
 Filename: "{app}\whisperer.exe"; Description: "{cm:LaunchProgram,Whisperer}"; Flags: nowait postinstall skipifsilent
+; The app updates itself with /SILENT /RELAUNCH=1 and expects to be reopened.
+Filename: "{app}\whisperer.exe"; Flags: nowait; Check: IsUpdate
 
-; Uninstalling keeps the sounds and settings in %APPDATA%\whisperer.
+[Code]
+function IsUpdate: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
+

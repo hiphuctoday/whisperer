@@ -6,9 +6,8 @@
 use std::{
     ffi::OsStr,
     fs::{self, File, OpenOptions},
-    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle, process::CommandExt},
+    os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle},
     path::{Path, PathBuf},
-    process::Command,
     ptr::null_mut,
 };
 
@@ -19,7 +18,7 @@ use windows_sys::Win32::{
     Storage::FileSystem::FILE_SHARE_READ,
     System::{
         Registry::{HKEY_LOCAL_MACHINE, KEY_READ, RegCloseKey, RegOpenKeyExW},
-        Threading::{CREATE_NO_WINDOW, INFINITE, WaitForSingleObject},
+        Threading::{INFINITE, WaitForSingleObject},
     },
     UI::{
         Input::KeyboardAndMouse::GetActiveWindow,
@@ -27,6 +26,8 @@ use windows_sys::Win32::{
         WindowsAndMessaging::SW_SHOWNORMAL,
     },
 };
+
+use crate::download;
 
 pub const WEBSITE: &str = "https://vb-audio.com/Cable/";
 pub const LICENSING: &str = "https://vb-audio.com/Services/licensing.htm";
@@ -97,49 +98,16 @@ fn fetch(folder: &Path) -> Result<PathBuf> {
     }
     fs::create_dir_all(folder).context("could not create a folder for the download")?;
     let package = folder.join("package.zip");
-    // Both tools have been part of Windows since 2018.
-    tool("curl.exe")?
-        .args(["--fail", "--silent", "--show-error", "--location"])
-        .args(["--proto", "=https", "--proto-redir", "=https"])
-        .args(["--connect-timeout", "15", "--max-time", "180", "--max-filesize", "50000000"])
-        .arg("--output")
-        .arg(&package)
-        .arg(PACKAGE)
-        .run("the download failed")?;
-    tool("tar.exe")?
-        .arg("-xf")
-        .arg(&package)
-        .arg("-C")
-        .arg(folder)
-        .run("the download could not be unpacked")?;
+    download::to_file(PACKAGE, &package)?;
+    // Also part of Windows since 2018.
+    let mut tar = download::tool("tar.exe")?;
+    tar.arg("-xf").arg(&package).arg("-C").arg(folder);
+    download::run(&mut tar, "the download could not be unpacked")?;
     let setup = folder.join(SETUP);
     if !setup.is_file() {
         bail!("the download does not contain the installer");
     }
     Ok(setup)
-}
-
-/// A program from the Windows folder itself, never one found on the PATH.
-fn tool(name: &str) -> Result<Command> {
-    let windows = std::env::var_os("SystemRoot").context("could not find the Windows folder")?;
-    let mut command = Command::new(Path::new(&windows).join("System32").join(name));
-    command.creation_flags(CREATE_NO_WINDOW);
-    Ok(command)
-}
-
-trait Run {
-    fn run(&mut self, failure: &'static str) -> Result<()>;
-}
-
-impl Run for Command {
-    fn run(&mut self, failure: &'static str) -> Result<()> {
-        let output = self.output().context(failure)?;
-        if !output.status.success() {
-            let reason = String::from_utf8_lossy(&output.stderr);
-            bail!("{failure} ({})", reason.trim());
-        }
-        Ok(())
-    }
 }
 
 /// Checks that the file is unchanged since VB-Audio signed it. While the

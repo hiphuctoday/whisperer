@@ -29,6 +29,7 @@ pub mod icon {
     pub const SETTINGS: &str = "\u{E713}";
     pub const CLOSE: &str = "\u{E711}";
     pub const DELETE: &str = "\u{E74D}";
+    pub const UPDATE: &str = "\u{E896}";
     pub const WARNING: &str = "\u{E7BA}";
     pub const MICROPHONE: &str = "\u{E720}";
     pub const MICROPHONE_OFF: &str = "\u{F781}";
