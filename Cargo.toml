@@ -1,0 +1,51 @@
+[package]
+name = "whisperer"
+version = "0.1.0"
+edition = "2024"
+description = "Soundboard that plays sounds and your voice through a virtual microphone"
+license = "MIT"
+repository = "https://github.com/hiphuctoday/whisperer"
+rust-version = "1.95"
+publish = false
+
+[dependencies]
+anyhow = "1"
+cpal = "0.18"
+directories = "6"
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "system_fonts"] }
+global-hotkey = { version = "0.11", features = ["serde"] }
+rfd = "0.18"
+rtrb = "0.4"
+rubato = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+symphonia = { version = "0.6", features = ["mp3", "aac", "isomp4"] }
+
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security_Cryptography",
+    "Win32_Security_Cryptography_Catalog",
+    "Win32_Security_Cryptography_Sip",
+    "Win32_Security_WinTrust",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[profile.dev]
+opt-level = 1
+
+# Decoding and mixing are far too slow without optimisation.
+[profile.dev.package."*"]
+opt-level = 2
